@@ -1,0 +1,63 @@
+rules_version = '2';
+
+// Pashe Achi (পাশে আছি) — Firebase Storage Security Rules
+// IMPORTANT: Review and deploy these rules in the Firebase Console before broad public release.
+// Ensures optional resident help-request photos are size-limited, image-only, EXIF-stripped on client,
+// and strictly restricted to the submitting resident and authorized Government/NGO response team members.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'groupstudy.hsc@gmail.com';
+    }
+
+    // Cross-service Firestore lookup for response team authorization
+    // Note: Verify cross-service Firestore database ID matches your Firebase project before production deploy.
+    function isResponseTeam() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidPhotoUpload() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 2 * 1024 * 1024 &&
+        request.resource.contentType != null &&
+        request.resource.contentType.matches('^image/(jpeg|png|webp)$');
+    }
+
+    // Optional resident help-request photos:
+    // Path: helpRequests/{requestId}/{submitterUid}/{fileName}
+    match /helpRequests/{requestId}/{submitterUid}/{fileName} {
+      allow read: if isVerifiedUser() && (
+        request.auth.uid == submitterUid ||
+        isResponseTeam()
+      );
+
+      allow create: if isVerifiedUser() &&
+        request.auth.uid == submitterUid &&
+        requestId.matches('^[a-zA-Z0-9_\\-]{1,64}$') &&
+        fileName.matches('^[a-zA-Z0-9_\\-\\.]{1,80}$') &&
+        isValidPhotoUpload();
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() && (
+        request.auth.uid == submitterUid ||
+        isResponseTeam()
+      );
+    }
+  }
+}

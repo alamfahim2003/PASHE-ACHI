@@ -1,0 +1,843 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all first
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Hardened Global Primitives (Two-Portal RBAC + Separate Alert Publisher)
+    // =========================================================================
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'groupstudy.hsc@gmail.com';
+    }
+
+    function hasTeamRecord() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function teamRecord() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    // Portal B: Authorized Government / NGO Response Team
+    function isResponseTeam() {
+      return isBootstrapAdmin() || hasTeamRecord();
+    }
+
+    // Separate capability: only trusted team admins can grant/revoke response team roles
+    function canManageTeam() {
+      return isBootstrapAdmin() || (
+        hasTeamRecord() && (
+          teamRecord().get('canManageTeam', false) == true ||
+          teamRecord().get('role', '') == 'admin'
+        )
+      );
+    }
+
+    // Separate capability: not every response team member can publish live public notices
+    function canPublishOfficialAlert() {
+      return isBootstrapAdmin() || (
+        hasTeamRecord() && (
+          teamRecord().get('canPublishOfficialAlert', false) == true ||
+          teamRecord().get('role', '') == 'admin'
+        )
+      );
+    }
+
+    function isValidShortId(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidHttpsUrl(val) {
+      return val is string && val.size() >= 8 && val.size() <= 1024 && val.matches('^https://.*');
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap Helpers)
+    // =========================================================================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        isValidId(data.uid) &&
+        isValidString(data.displayName, 1, 100) &&
+        // Zero self-elevation: client profiles are permanently locked to resident
+        data.role == 'resident' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'label', 'role', 'canPublishOfficialAlert',
+          'canManageTeam', 'addedByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'label', 'role', 'canPublishOfficialAlert',
+          'canManageTeam', 'addedByUid', 'createdAt'
+        ]) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isValidString(data.label, 1, 100) &&
+        data.role in ['response_team', 'operator', 'admin'] &&
+        data.canPublishOfficialAlert is bool &&
+        data.canManageTeam is bool &&
+        data.addedByUid == request.auth.uid &&
+        isValidId(data.addedByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidArea(data, areaId) {
+      return data.keys().hasAll([
+          'id', 'name', 'type', 'estimatedPopulation', 'populationSource',
+          'centerLat', 'centerLng', 'boundaryPoints', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'type', 'estimatedPopulation', 'populationSource',
+          'centerLat', 'centerLng', 'boundaryPoints', 'updatedAt'
+        ]) &&
+        data.id == areaId &&
+        isValidShortId(data.id, 64) &&
+        isValidString(data.name, 1, 120) &&
+        data.type in ['union', 'ward', 'grid'] &&
+        data.estimatedPopulation is int &&
+        data.estimatedPopulation >= 0 &&
+        data.estimatedPopulation <= 50000000 &&
+        isValidString(data.populationSource, 1, 140) &&
+        data.centerLat is number &&
+        data.centerLat >= -90 && data.centerLat <= 90 &&
+        data.centerLng is number &&
+        data.centerLng >= -180 && data.centerLng <= 180 &&
+        data.boundaryPoints is list &&
+        data.boundaryPoints.size() >= 3 &&
+        data.boundaryPoints.size() <= 30 &&
+        data.boundaryPoints[0] is map &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAreaStat(data, areaId) {
+      return data.keys().hasAll([
+          'areaId', 'totalRequests', 'verifiedResponseCount',
+          'urgentCount', 'topNeeds', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'areaId', 'totalRequests', 'verifiedResponseCount',
+          'urgentCount', 'topNeeds', 'updatedAt'
+        ]) &&
+        data.areaId == areaId &&
+        isValidShortId(data.areaId, 64) &&
+        data.totalRequests is int && data.totalRequests >= 0 && data.totalRequests <= 1000000 &&
+        data.verifiedResponseCount is int && data.verifiedResponseCount >= 0 && data.verifiedResponseCount <= 1000000 &&
+        data.urgentCount is int && data.urgentCount >= 0 && data.urgentCount <= 1000000 &&
+        data.topNeeds is list &&
+        data.topNeeds.size() <= 3 &&
+        data.topNeeds.hasOnly(['food', 'safe_water', 'shelter', 'medical', 'safe_transport', 'other']) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHazard(data, hazardId) {
+      return data.keys().hasAll([
+          'id', 'areaId', 'hazardType', 'value', 'unit',
+          'dangerThreshold', 'riskLevel', 'source', 'observedAt', 'isDemo', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'areaId', 'hazardType', 'value', 'unit',
+          'dangerThreshold', 'riskLevel', 'source', 'observedAt', 'isDemo', 'updatedAt'
+        ]) &&
+        data.id == hazardId &&
+        isValidShortId(data.id, 64) &&
+        isValidShortId(data.areaId, 64) &&
+        data.hazardType in ['river_flood', 'flash_flood', 'waterlogging'] &&
+        data.value is number && data.value >= -50 && data.value <= 10000 &&
+        isValidString(data.unit, 1, 24) &&
+        data.dangerThreshold is number && data.dangerThreshold >= -50 && data.dangerThreshold <= 10000 &&
+        data.riskLevel in ['low', 'moderate', 'high', 'critical'] &&
+        isValidString(data.source, 1, 160) &&
+        isValidString(data.observedAt, 1, 40) &&
+        data.isDemo is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidShelter(data, shelterId) {
+      return data.keys().hasAll([
+          'id', 'name', 'areaId', 'location', 'lat', 'lng',
+          'status', 'lastVerifiedAt', 'source', 'sourceDate', 'isDemo', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'areaId', 'location', 'lat', 'lng',
+          'capacity', 'status', 'lastVerifiedAt', 'accessibilityNote',
+          'source', 'sourceDate', 'isDemo', 'updatedAt'
+        ]) &&
+        data.id == shelterId &&
+        isValidShortId(data.id, 64) &&
+        isValidString(data.name, 1, 160) &&
+        isValidShortId(data.areaId, 64) &&
+        isValidString(data.location, 1, 200) &&
+        data.lat is number && data.lat >= -90 && data.lat <= 90 &&
+        data.lng is number && data.lng >= -180 && data.lng <= 180 &&
+        (!('capacity' in data) || data.capacity == null || (data.capacity is int && data.capacity >= 1 && data.capacity <= 100000)) &&
+        data.status in ['open', 'needs_verification', 'closed'] &&
+        isValidString(data.lastVerifiedAt, 1, 40) &&
+        (!('accessibilityNote' in data) || data.accessibilityNote == null || isValidString(data.accessibilityNote, 0, 240)) &&
+        isValidString(data.source, 1, 160) &&
+        isValidString(data.sourceDate, 1, 32) &&
+        data.isDemo is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHelpRequest(data) {
+      return data.keys().hasAll([
+          'code', 'submitterUid', 'transcript', 'supportNeeds', 'urgency',
+          'status', 'confidence', 'source', 'consent', 'inputChannel',
+          'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'submitterUid', 'areaId', 'transcript', 'supportNeeds',
+          'suggestedNeeds', 'urgency', 'status', 'confidence', 'source',
+          'consent', 'inputChannel', 'photoUrl', 'photoConsent',
+          'hasOptionalPrivateContact', 'assignedTeam', 'residentStatusNote',
+          'operatorNote', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidShortId(data.code, 32) &&
+        isValidId(data.submitterUid) &&
+        (!('areaId' in data) || data.areaId == null || isValidShortId(data.areaId, 64)) &&
+        isValidString(data.transcript, 1, 1200) &&
+        data.supportNeeds is list &&
+        data.supportNeeds.size() >= 1 &&
+        data.supportNeeds.size() <= 6 &&
+        data.supportNeeds.hasOnly(['food', 'safe_water', 'shelter', 'medical', 'safe_transport', 'other']) &&
+        (!('suggestedNeeds' in data) || (
+          data.suggestedNeeds is list &&
+          data.suggestedNeeds.size() <= 6 &&
+          data.suggestedNeeds.hasOnly(['food', 'safe_water', 'shelter', 'medical', 'safe_transport', 'other'])
+        )) &&
+        data.urgency in ['urgent', 'soon', 'normal'] &&
+        data.status in ['new', 'needs_review', 'verified', 'needs_info', 'dispatched', 'resolved', 'duplicate', 'withdrawn'] &&
+        data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+        data.source in ['বাসিন্দার রিপোর্ট', 'বাসিন্দার অডিও (ট্রান্সক্রিপ্ট)'] &&
+        data.consent == true &&
+        data.inputChannel in ['text', 'audio'] &&
+        (!('photoUrl' in data) || data.photoUrl == null || isValidHttpsUrl(data.photoUrl)) &&
+        (!('photoConsent' in data) || data.photoConsent is bool) &&
+        (!('hasOptionalPrivateContact' in data) || data.hasOptionalPrivateContact is bool) &&
+        (!('assignedTeam' in data) || data.assignedTeam == null || isValidString(data.assignedTeam, 0, 120)) &&
+        (!('residentStatusNote' in data) || data.residentStatusNote == null || isValidString(data.residentStatusNote, 0, 400)) &&
+        (!('operatorNote' in data) || data.operatorNote == null || isValidString(data.operatorNote, 0, 400)) &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['submitterUid', 'action', 'actorRole', 'visibility', 'createdAt']) &&
+        data.keys().hasOnly(['submitterUid', 'action', 'actorRole', 'visibility', 'createdAt']) &&
+        isValidId(data.submitterUid) &&
+        isValidString(data.action, 1, 240) &&
+        data.actorRole in ['বাসিন্দা', 'সরকারি / NGO সহায়তা দল', 'অপারেটর', 'সিস্টেম'] &&
+        data.visibility in ['resident', 'staff'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStaffNote(data) {
+      return data.keys().hasAll(['authorUid', 'authorLabel', 'note', 'createdAt']) &&
+        data.keys().hasOnly(['authorUid', 'authorLabel', 'note', 'createdAt']) &&
+        data.authorUid == request.auth.uid &&
+        isValidId(data.authorUid) &&
+        isValidString(data.authorLabel, 1, 100) &&
+        isValidString(data.note, 1, 800) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPrivateContact(data) {
+      return data.keys().hasAll([
+          'submitterUid', 'contactValue', 'preferredChannel',
+          'purposeConsent', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'submitterUid', 'contactValue', 'preferredChannel',
+          'purposeConsent', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.submitterUid) &&
+        isValidString(data.contactValue, 3, 120) &&
+        data.preferredChannel in ['phone', 'sms', 'relative', 'other'] &&
+        data.purposeConsent == true &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAlert(data) {
+      return data.keys().hasAll([
+          'code', 'areaIds', 'message', 'source', 'sourceReference',
+          'freshnessNote', 'approvedByHuman', 'sourceVerified',
+          'areaAndTimeVerified', 'officerApproved', 'status',
+          'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'areaIds', 'message', 'source', 'sourceReference',
+          'freshnessNote', 'approvedByHuman', 'sourceVerified',
+          'areaAndTimeVerified', 'officerApproved', 'approvedByUid',
+          'status', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidShortId(data.code, 32) &&
+        data.areaIds is list &&
+        data.areaIds.size() >= 1 &&
+        data.areaIds.size() <= 20 &&
+        data.areaIds[0] is string &&
+        isValidString(data.message, 5, 1200) &&
+        isValidString(data.source, 1, 160) &&
+        isValidString(data.sourceReference, 1, 120) &&
+        isValidString(data.freshnessNote, 1, 140) &&
+        data.approvedByHuman is bool &&
+        data.sourceVerified is bool &&
+        data.areaAndTimeVerified is bool &&
+        data.officerApproved is bool &&
+        (!('approvedByUid' in data) || data.approvedByUid == null || isValidId(data.approvedByUid)) &&
+        data.status in ['draft', 'approved_live'] &&
+        // Mandatory Human-Approval & Separate Publisher Capability Gate:
+        (
+          (data.status == 'draft' && data.approvedByHuman == false) ||
+          (
+            data.status == 'approved_live' &&
+            canPublishOfficialAlert() &&
+            data.approvedByHuman == true &&
+            data.sourceVerified == true &&
+            data.areaAndTimeVerified == true &&
+            data.officerApproved == true &&
+            data.approvedByUid == request.auth.uid
+          )
+        ) &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBbox(box) {
+      return box is list &&
+        box.size() == 4 &&
+        box[0] is number && box[1] is number && box[2] is number && box[3] is number &&
+        box[0] >= -180 && box[0] <= 180 &&
+        box[2] >= -180 && box[2] <= 180 &&
+        box[1] >= -90 && box[1] <= 90 &&
+        box[3] >= -90 && box[3] <= 90 &&
+        box[2] > box[0] &&
+        box[3] > box[1];
+    }
+
+    function isValidClimateRun(data, runId) {
+      return data.keys().hasAll([
+          'id', 'analysisType', 'modelArch', 'regionName', 'bbox', 'dateFrom', 'dateTo',
+          'tileSize', 'tileCount', 'cloudMaskPct', 'normalizedBands', 'sceneId',
+          'pipelineSource', 'affectedAreaKm2', 'changePct', 'confidence',
+          'inferenceLatencyMs', 'status', 'triggeredAlertsCount', 'createdByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'analysisType', 'modelArch', 'regionName', 'bbox', 'dateFrom', 'dateTo',
+          'tileSize', 'tileCount', 'cloudMaskPct', 'normalizedBands', 'sceneId',
+          'pipelineSource', 'affectedAreaKm2', 'changePct', 'confidence',
+          'inferenceLatencyMs', 'status', 'triggeredAlertsCount', 'createdByUid', 'createdAt'
+        ]) &&
+        data.id == runId &&
+        isValidShortId(data.id, 64) &&
+        data.analysisType in ['flood_detection', 'deforestation', 'arctic_ice_melting', 'drought', 'wildfire'] &&
+        data.modelArch in ['unet_resnet34', 'siamese_unet'] &&
+        isValidString(data.regionName, 1, 120) &&
+        isValidBbox(data.bbox) &&
+        isValidString(data.dateFrom, 8, 32) &&
+        isValidString(data.dateTo, 8, 32) &&
+        data.tileSize is int && data.tileSize >= 64 && data.tileSize <= 1024 &&
+        data.tileCount is int && data.tileCount >= 1 && data.tileCount <= 100000 &&
+        data.cloudMaskPct is number && data.cloudMaskPct >= 0 && data.cloudMaskPct <= 100 &&
+        data.normalizedBands is list &&
+        data.normalizedBands.size() >= 1 &&
+        data.normalizedBands.size() <= 12 &&
+        data.normalizedBands.hasOnly(['B01', 'B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B09', 'B11', 'B12', 'SCL']) &&
+        isValidString(data.sceneId, 1, 160) &&
+        isValidString(data.pipelineSource, 1, 120) &&
+        data.affectedAreaKm2 is number && data.affectedAreaKm2 >= 0 && data.affectedAreaKm2 <= 10000000 &&
+        data.changePct is number && data.changePct >= 0 && data.changePct <= 100 &&
+        data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+        data.inferenceLatencyMs is int && data.inferenceLatencyMs >= 0 && data.inferenceLatencyMs <= 600000 &&
+        data.status in ['completed', 'queued', 'running', 'failed'] &&
+        data.triggeredAlertsCount is int && data.triggeredAlertsCount >= 0 && data.triggeredAlertsCount <= 1000 &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNgoOrg(data, orgId) {
+      return data.keys().hasAll([
+          'id', 'name', 'ownerUid', 'contactChannel', 'contactTarget',
+          'subscribedRegionName', 'subscribedBbox', 'analysisTypes',
+          'thresholdPct', 'minConfidence', 'active', 'alertsSentCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'ownerUid', 'contactChannel', 'contactTarget',
+          'subscribedRegionName', 'subscribedBbox', 'analysisTypes',
+          'thresholdPct', 'minConfidence', 'active', 'alertsSentCount',
+          'lastAlertStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == orgId &&
+        isValidShortId(data.id, 64) &&
+        isValidString(data.name, 1, 120) &&
+        isValidId(data.ownerUid) &&
+        data.contactChannel in ['email', 'webhook'] &&
+        isValidString(data.contactTarget, 5, 320) &&
+        (
+          (data.contactChannel == 'email' && data.contactTarget.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')) ||
+          (data.contactChannel == 'webhook' && isValidHttpsUrl(data.contactTarget))
+        ) &&
+        isValidString(data.subscribedRegionName, 1, 120) &&
+        isValidBbox(data.subscribedBbox) &&
+        data.analysisTypes is list &&
+        data.analysisTypes.size() >= 1 &&
+        data.analysisTypes.size() <= 5 &&
+        data.analysisTypes.hasOnly(['flood_detection', 'deforestation', 'arctic_ice_melting', 'drought', 'wildfire']) &&
+        data.thresholdPct is number && data.thresholdPct >= 1 && data.thresholdPct <= 100 &&
+        data.minConfidence is number && data.minConfidence >= 0 && data.minConfidence <= 1 &&
+        data.active is bool &&
+        data.alertsSentCount is int && data.alertsSentCount >= 0 && data.alertsSentCount <= 100000 &&
+        (!('lastAlertStatus' in data) || data.lastAlertStatus == null || isValidString(data.lastAlertStatus, 0, 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMlExperiment(data, expId) {
+      return data.keys().hasAll([
+          'id', 'experimentName', 'runName', 'analysisType', 'modelArch', 'encoder',
+          'learningRate', 'batchSize', 'epochs', 'tileSize', 'valIou', 'valF1',
+          'valLoss', 'trainLoss', 'checkpointUri', 'status', 'createdByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'experimentName', 'runName', 'analysisType', 'modelArch', 'encoder',
+          'learningRate', 'batchSize', 'epochs', 'tileSize', 'valIou', 'valF1',
+          'valLoss', 'trainLoss', 'checkpointUri', 'status', 'createdByUid', 'createdAt'
+        ]) &&
+        data.id == expId &&
+        isValidShortId(data.id, 64) &&
+        isValidString(data.experimentName, 1, 120) &&
+        isValidString(data.runName, 1, 120) &&
+        data.analysisType in ['flood_detection', 'deforestation', 'arctic_ice_melting', 'drought', 'wildfire'] &&
+        data.modelArch in ['unet_resnet34', 'siamese_unet'] &&
+        isValidString(data.encoder, 1, 64) &&
+        data.learningRate is number && data.learningRate > 0 && data.learningRate <= 1 &&
+        data.batchSize is int && data.batchSize >= 1 && data.batchSize <= 1024 &&
+        data.epochs is int && data.epochs >= 1 && data.epochs <= 1000 &&
+        data.tileSize is int && data.tileSize >= 64 && data.tileSize <= 1024 &&
+        data.valIou is number && data.valIou >= 0 && data.valIou <= 1 &&
+        data.valF1 is number && data.valF1 >= 0 && data.valF1 <= 1 &&
+        data.valLoss is number && data.valLoss >= 0 && data.valLoss <= 100 &&
+        data.trainLoss is number && data.trainLoss >= 0 && data.trainLoss <= 100 &&
+        isValidString(data.checkpointUri, 1, 240) &&
+        data.status in ['FINISHED', 'RUNNING', 'FAILED'] &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOnnxExport(data, exportId) {
+      return data.keys().hasAll([
+          'id', 'modelName', 'sourceExperimentId', 'modelArch', 'analysisType',
+          'opsetVersion', 'precision', 'inputShape', 'dynamicAxes', 'fileSizeMb',
+          'latencyMs', 'throughputFps', 'artifactUri', 'status', 'createdByUid', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'modelName', 'sourceExperimentId', 'modelArch', 'analysisType',
+          'opsetVersion', 'precision', 'inputShape', 'dynamicAxes', 'fileSizeMb',
+          'latencyMs', 'throughputFps', 'artifactUri', 'status', 'createdByUid', 'createdAt'
+        ]) &&
+        data.id == exportId &&
+        isValidShortId(data.id, 64) &&
+        isValidString(data.modelName, 1, 120) &&
+        isValidShortId(data.sourceExperimentId, 64) &&
+        data.modelArch in ['unet_resnet34', 'siamese_unet'] &&
+        data.analysisType in ['flood_detection', 'deforestation', 'arctic_ice_melting', 'drought', 'wildfire'] &&
+        data.opsetVersion is int && data.opsetVersion >= 11 && data.opsetVersion <= 21 &&
+        data.precision in ['fp32', 'fp16', 'int8'] &&
+        isValidString(data.inputShape, 1, 64) &&
+        data.dynamicAxes is bool &&
+        data.fileSizeMb is number && data.fileSizeMb >= 0 && data.fileSizeMb <= 10000 &&
+        data.latencyMs is number && data.latencyMs >= 0 && data.latencyMs <= 60000 &&
+        data.throughputFps is number && data.throughputFps >= 0 && data.throughputFps <= 100000 &&
+        isValidString(data.artifactUri, 1, 240) &&
+        data.status in ['exported', 'optimized', 'failed'] &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Match Blocks (Complete Coverage of firebase-blueprint.json)
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isResponseTeam());
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isResponseTeam());
+      allow list: if isResponseTeam();
+      allow create: if isValidId(userId) &&
+        isValidAdminMember(incoming(), userId) &&
+        incoming().createdAt == request.time && (
+          // Tier 1: Authorized Team Manager / Bootstrap Admin grants any role & capability flags
+          canManageTeam() ||
+          // Tier 2 (Temporary Pilot Mode): Any verified normal Gmail user can enter the
+          // NGO / Response Team portal strictly with lowest-tier responder permissions.
+          (
+            isOwner(userId) &&
+            incoming().uid == request.auth.uid &&
+            incoming().addedByUid == request.auth.uid &&
+            incoming().role == 'response_team' &&
+            incoming().canPublishOfficialAlert == false &&
+            incoming().canManageTeam == false
+          )
+        );
+      allow update: if isValidId(userId) &&
+        canManageTeam() &&
+        isValidAdminMember(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'role', 'canPublishOfficialAlert', 'canManageTeam', 'addedByUid'
+        ]);
+      allow delete: if isValidId(userId) && canManageTeam() && userId != request.auth.uid;
+    }
+
+    match /areas/{areaId} {
+      allow get: if isValidId(areaId);
+      allow list: if true;
+      allow create: if isValidId(areaId) &&
+        isResponseTeam() &&
+        isValidArea(incoming(), areaId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(areaId) &&
+        isResponseTeam() &&
+        isValidArea(incoming(), areaId) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'type', 'estimatedPopulation', 'populationSource',
+          'centerLat', 'centerLng', 'boundaryPoints', 'updatedAt'
+        ]);
+      allow delete: if isValidId(areaId) && canManageTeam();
+    }
+
+    match /areaStats/{areaId} {
+      allow get: if isValidId(areaId);
+      allow list: if true;
+      allow create: if isValidId(areaId) &&
+        isResponseTeam() &&
+        isValidAreaStat(incoming(), areaId) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/areas/$(areaId));
+      allow update: if isValidId(areaId) &&
+        isResponseTeam() &&
+        isValidAreaStat(incoming(), areaId) &&
+        incoming().areaId == existing().areaId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalRequests', 'verifiedResponseCount', 'urgentCount', 'topNeeds', 'updatedAt'
+        ]);
+      allow delete: if isValidId(areaId) && canManageTeam();
+    }
+
+    match /hazards/{hazardId} {
+      allow get: if isValidId(hazardId);
+      allow list: if true;
+      allow create: if isValidId(hazardId) &&
+        isResponseTeam() &&
+        isValidHazard(incoming(), hazardId) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/areas/$(incoming().areaId));
+      allow update: if isValidId(hazardId) &&
+        isResponseTeam() &&
+        isValidHazard(incoming(), hazardId) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'areaId', 'hazardType', 'value', 'unit', 'dangerThreshold',
+          'riskLevel', 'source', 'observedAt', 'isDemo', 'updatedAt'
+        ]);
+      allow delete: if isValidId(hazardId) && canManageTeam();
+    }
+
+    match /shelters/{shelterId} {
+      allow get: if isValidId(shelterId);
+      allow list: if true;
+      allow create: if isValidId(shelterId) &&
+        isResponseTeam() &&
+        isValidShelter(incoming(), shelterId) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/areas/$(incoming().areaId));
+      allow update: if isValidId(shelterId) &&
+        isResponseTeam() &&
+        isValidShelter(incoming(), shelterId) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'areaId', 'location', 'lat', 'lng', 'capacity',
+          'status', 'lastVerifiedAt', 'accessibilityNote', 'source',
+          'sourceDate', 'isDemo', 'updatedAt'
+        ]);
+      allow delete: if isValidId(shelterId) && canManageTeam();
+    }
+
+    match /helpRequests/{requestId} {
+      allow get: if isValidId(requestId) && isVerifiedUser() && (
+        existing().submitterUid == request.auth.uid || isResponseTeam()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.submitterUid == request.auth.uid || isResponseTeam()
+      );
+      allow create: if isValidId(requestId) &&
+        isVerifiedUser() &&
+        isValidHelpRequest(incoming()) &&
+        incoming().submitterUid == request.auth.uid &&
+        incoming().status in ['new', 'needs_review'] &&
+        (!('assignedTeam' in incoming()) || incoming().assignedTeam == null) &&
+        (!('residentStatusNote' in incoming()) || incoming().residentStatusNote == null) &&
+        (!('operatorNote' in incoming()) || incoming().operatorNote == null) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (!('areaId' in incoming()) || incoming().areaId == null ||
+          exists(/databases/$(database)/documents/areas/$(incoming().areaId)));
+      allow update: if isValidId(requestId) &&
+        isVerifiedUser() &&
+        isValidHelpRequest(incoming()) &&
+        incoming().submitterUid == existing().submitterUid &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Authorized Government / NGO Response Team triage & coordination
+          (isResponseTeam() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'areaId', 'transcript', 'supportNeeds', 'urgency', 'status',
+            'assignedTeam', 'residentStatusNote', 'operatorNote', 'updatedAt'
+          ])) ||
+          // Tier 2: Resident can update own active request (area, details, needs, urgency)
+          (existing().submitterUid == request.auth.uid &&
+            existing().status in ['new', 'needs_review', 'needs_info', 'verified'] &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'areaId', 'transcript', 'supportNeeds', 'urgency', 'updatedAt'
+            ]) &&
+            (!('areaId' in incoming()) || incoming().areaId == null ||
+              exists(/databases/$(database)/documents/areas/$(incoming().areaId)))) ||
+          // Tier 3: Resident can withdraw own active request (status -> withdrawn)
+          (existing().submitterUid == request.auth.uid &&
+            existing().status in ['new', 'needs_review', 'needs_info', 'verified'] &&
+            incoming().status == 'withdrawn' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isValidId(requestId) && canManageTeam();
+
+      // Master Gate Subcollection 1: Activity History with resident vs staff visibility isolation
+      match /activities/{activityId} {
+        allow get: if isValidId(requestId) && isValidId(activityId) && isVerifiedUser() && (
+          isResponseTeam() ||
+          (existing().submitterUid == request.auth.uid && existing().get('visibility', 'resident') == 'resident')
+        );
+        allow list: if isVerifiedUser() && (
+          isResponseTeam() ||
+          (resource.data.submitterUid == request.auth.uid && resource.data.visibility == 'resident')
+        );
+        allow create: if isValidId(requestId) && isValidId(activityId) &&
+          isVerifiedUser() &&
+          isValidActivity(incoming()) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/helpRequests/$(requestId)) &&
+          incoming().submitterUid == get(/databases/$(database)/documents/helpRequests/$(requestId)).data.submitterUid && (
+            (isResponseTeam() && incoming().actorRole in ['সরকারি / NGO সহায়তা দল', 'অপারেটর', 'সিস্টেম']) ||
+            (get(/databases/$(database)/documents/helpRequests/$(requestId)).data.submitterUid == request.auth.uid &&
+              incoming().actorRole in ['বাসিন্দা', 'সিস্টেম'] &&
+              incoming().visibility == 'resident')
+          );
+        allow update, delete: if false;
+      }
+
+      // Master Gate Subcollection 2: Private Staff Notes (STRICTLY Response Team ONLY — never readable by residents)
+      match /staffNotes/{noteId} {
+        allow get: if isValidId(requestId) && isValidId(noteId) && isResponseTeam();
+        allow list: if isValidId(requestId) && isResponseTeam();
+        allow create: if isValidId(requestId) && isValidId(noteId) &&
+          isResponseTeam() &&
+          isValidStaffNote(incoming()) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/helpRequests/$(requestId));
+        allow update, delete: if false;
+      }
+
+      // Master Gate Subcollection 3: Optional Resident Private Contact (single doc 'info', never listable)
+      match /privateContact/{docId} {
+        allow get: if isValidId(requestId) && docId == 'info' && isVerifiedUser() && (
+          existing().submitterUid == request.auth.uid || isResponseTeam()
+        );
+        allow list: if false;
+        allow create: if isValidId(requestId) && docId == 'info' &&
+          isVerifiedUser() &&
+          isValidPrivateContact(incoming()) &&
+          incoming().submitterUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/helpRequests/$(requestId)) &&
+          get(/databases/$(database)/documents/helpRequests/$(requestId)).data.submitterUid == request.auth.uid;
+        allow update: if isValidId(requestId) && docId == 'info' &&
+          isVerifiedUser() &&
+          isValidPrivateContact(incoming()) &&
+          existing().submitterUid == request.auth.uid &&
+          incoming().submitterUid == existing().submitterUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['contactValue', 'preferredChannel', 'updatedAt']);
+        allow delete: if isValidId(requestId) && docId == 'info' && isVerifiedUser() && (
+          existing().submitterUid == request.auth.uid || canManageTeam()
+        );
+      }
+    }
+
+    match /alerts/{alertId} {
+      allow get: if isValidId(alertId) && (
+        (existing().status == 'approved_live' && existing().approvedByHuman == true) ||
+        isResponseTeam()
+      );
+      allow list: if (resource.data.status == 'approved_live' && resource.data.approvedByHuman == true) ||
+        isResponseTeam();
+      allow create: if isValidId(alertId) &&
+        isResponseTeam() &&
+        isValidAlert(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(alertId) &&
+        isResponseTeam() &&
+        isValidAlert(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        // Only authorized publishers can modify already-live alerts or promote a draft to live
+        (existing().status == 'draft' || canPublishOfficialAlert()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'areaIds', 'message', 'source', 'sourceReference', 'freshnessNote',
+          'approvedByHuman', 'sourceVerified', 'areaAndTimeVerified',
+          'officerApproved', 'approvedByUid', 'status', 'updatedAt'
+        ]);
+      allow delete: if isValidId(alertId) && (
+        canPublishOfficialAlert() ||
+        (isResponseTeam() && existing().status == 'draft')
+      );
+    }
+
+    match /climateRuns/{runId} {
+      allow get: if isValidId(runId);
+      allow list: if true;
+      allow create: if isValidId(runId) &&
+        isVerifiedUser() &&
+        isValidClimateRun(incoming(), runId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(runId) && canManageTeam();
+    }
+
+    match /ngoOrganizations/{orgId} {
+      allow get: if isValidId(orgId) && isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || isResponseTeam()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.ownerUid == request.auth.uid || isResponseTeam()
+      );
+      allow create: if isValidId(orgId) &&
+        isVerifiedUser() &&
+        isValidNgoOrg(incoming(), orgId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orgId) &&
+        isVerifiedUser() &&
+        isValidNgoOrg(incoming(), orgId) &&
+        (existing().ownerUid == request.auth.uid || isResponseTeam()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'contactChannel', 'contactTarget', 'subscribedRegionName',
+          'subscribedBbox', 'analysisTypes', 'thresholdPct', 'minConfidence',
+          'active', 'alertsSentCount', 'lastAlertStatus', 'updatedAt'
+        ]);
+      allow delete: if isValidId(orgId) && isVerifiedUser() && (
+        existing().ownerUid == request.auth.uid || canManageTeam()
+      );
+    }
+
+    match /mlExperiments/{expId} {
+      allow get: if isValidId(expId);
+      allow list: if true;
+      allow create: if isValidId(expId) &&
+        isResponseTeam() &&
+        isValidMlExperiment(incoming(), expId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(expId) && canManageTeam();
+    }
+
+    match /onnxExports/{exportId} {
+      allow get: if isValidId(exportId);
+      allow list: if true;
+      allow create: if isValidId(exportId) &&
+        isResponseTeam() &&
+        isValidOnnxExport(incoming(), exportId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(exportId) && canManageTeam();
+    }
+  }
+}

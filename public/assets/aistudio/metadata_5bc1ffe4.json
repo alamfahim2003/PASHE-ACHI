@@ -1,0 +1,6 @@
+{
+  "name": "Flood-to-Action",
+  "description": "বাংলাদেশ-কেন্দ্রিক বন্যা ও জলবায়ু ঝুঁকি সহায়তা, সমষ্টিগত মানচিত্র, এবং অপারেটর যাচাই প্রোটোটাইপ (শুধু ডেমো)।",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

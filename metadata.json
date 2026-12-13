@@ -1,0 +1,6 @@
+{
+  "name": "PASHE ACHI AI",
+  "description": "AI-Powered Multi-Hazard Disaster Intelligence & Response Platform for Bangladesh covering Flood, Cyclone, Earthquake, Landslide, and Fire across Prevention, Preparedness, Response, and Recovery.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

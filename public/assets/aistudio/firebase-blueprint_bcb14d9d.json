@@ -1,0 +1,806 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Minimal non-sensitive user profile for authenticated general users and response team members. Role is permanently locked to resident on client writes; elevated privileges live exclusively in /admins/{uid}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["resident"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized Government/NGO Response Team registry. During temporary pilot mode, verified Gmail users may create their own lowest-tier response_team entry (canPublishOfficialAlert=false, canManageTeam=false); elevated capabilities remain strictly managed by team administrators.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["response_team", "operator", "admin"]
+        },
+        "canPublishOfficialAlert": {
+          "type": "boolean"
+        },
+        "canManageTeam": {
+          "type": "boolean"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "label",
+        "role",
+        "canPublishOfficialAlert",
+        "canManageTeam",
+        "addedByUid",
+        "createdAt"
+      ]
+    },
+    "Area": {
+      "title": "Area",
+      "description": "Aggregate administrative area (union, ward, or grid) for risk mapping and k-anonymity privacy aggregation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "type": {
+          "type": "string",
+          "enum": ["union", "ward", "grid"]
+        },
+        "estimatedPopulation": {
+          "type": "integer"
+        },
+        "populationSource": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "centerLat": {
+          "type": "number"
+        },
+        "centerLng": {
+          "type": "number"
+        },
+        "boundaryPoints": {
+          "type": "array",
+          "description": "Bounded polygon ring points as {lat, lng} maps (max 30 points)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "estimatedPopulation",
+        "populationSource",
+        "centerLat",
+        "centerLng",
+        "boundaryPoints",
+        "updatedAt"
+      ]
+    },
+    "AreaStat": {
+      "title": "AreaStat",
+      "description": "Public area-level aggregated statistics containing zero personal data or individual request text.",
+      "type": "object",
+      "properties": {
+        "areaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "totalRequests": {
+          "type": "integer"
+        },
+        "verifiedResponseCount": {
+          "type": "integer"
+        },
+        "urgentCount": {
+          "type": "integer"
+        },
+        "topNeeds": {
+          "type": "array",
+          "description": "Up to 3 most common support need keys."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "areaId",
+        "totalRequests",
+        "verifiedResponseCount",
+        "urgentCount",
+        "topNeeds",
+        "updatedAt"
+      ]
+    },
+    "HazardObservation": {
+      "title": "HazardObservation",
+      "description": "Area-level flood or climate hazard observation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "areaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hazardType": {
+          "type": "string",
+          "enum": ["river_flood", "flash_flood", "waterlogging"]
+        },
+        "value": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "dangerThreshold": {
+          "type": "number"
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["low", "moderate", "high", "critical"]
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "observedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "areaId",
+        "hazardType",
+        "value",
+        "unit",
+        "dangerThreshold",
+        "riskLevel",
+        "source",
+        "observedAt",
+        "isDemo",
+        "updatedAt"
+      ]
+    },
+    "Shelter": {
+      "title": "Shelter",
+      "description": "Verified flood shelter directory entry with zero personal contact numbers.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "areaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "needs_verification", "closed"]
+        },
+        "lastVerifiedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "accessibilityNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "sourceDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "areaId",
+        "location",
+        "lat",
+        "lng",
+        "status",
+        "lastVerifiedAt",
+        "source",
+        "sourceDate",
+        "isDemo",
+        "updatedAt"
+      ]
+    },
+    "HelpRequest": {
+      "title": "HelpRequest",
+      "description": "Resident consent-based help request visible only to its submitter and authorized Government/NGO response team members. Private staff notes and optional private contact live in separate isolated subcollections.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "submitterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "areaId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "transcript": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "supportNeeds": {
+          "type": "array",
+          "description": "1 to 6 valid support need codes."
+        },
+        "suggestedNeeds": {
+          "type": "array",
+          "description": "Optional classifier-suggested need codes."
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["urgent", "soon", "normal"]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "new",
+            "needs_review",
+            "verified",
+            "needs_info",
+            "dispatched",
+            "resolved",
+            "duplicate",
+            "withdrawn"
+          ]
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["বাসিন্দার রিপোর্ট", "বাসিন্দার অডিও (ট্রান্সক্রিপ্ট)"]
+        },
+        "consent": {
+          "type": "boolean"
+        },
+        "inputChannel": {
+          "type": "string",
+          "enum": ["text", "audio"]
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "photoConsent": {
+          "type": "boolean"
+        },
+        "hasOptionalPrivateContact": {
+          "type": "boolean"
+        },
+        "assignedTeam": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "residentStatusNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "operatorNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "submitterUid",
+        "transcript",
+        "supportNeeds",
+        "urgency",
+        "status",
+        "confidence",
+        "source",
+        "consent",
+        "inputChannel",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RequestActivity": {
+      "title": "RequestActivity",
+      "description": "Audit trail entry in helpRequests/{requestId}/activities subcollection with strict resident vs staff visibility.",
+      "type": "object",
+      "properties": {
+        "submitterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["বাসিন্দা", "সরকারি / NGO সহায়তা দল", "অপারেটর", "সিস্টেম"]
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["resident", "staff"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["submitterUid", "action", "actorRole", "visibility", "createdAt"]
+    },
+    "StaffNote": {
+      "title": "StaffNote",
+      "description": "Private internal coordination note written by Government/NGO response team members; strictly unreadable by residents.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["authorUid", "authorLabel", "note", "createdAt"]
+    },
+    "PrivateContact": {
+      "title": "PrivateContact",
+      "description": "Optional resident private contact detail stored in an isolated non-listable subcollection readable strictly by the submitter and authorized response team.",
+      "type": "object",
+      "properties": {
+        "submitterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contactValue": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "preferredChannel": {
+          "type": "string",
+          "enum": ["phone", "sms", "relative", "other"]
+        },
+        "purposeConsent": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "submitterUid",
+        "contactValue",
+        "preferredChannel",
+        "purposeConsent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AlertNotice": {
+      "title": "AlertNotice",
+      "description": "Community preparedness notice or response team draft; live publication requires separate canPublishOfficialAlert authorization and all 3 human verification checks.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "areaIds": {
+          "type": "array",
+          "description": "1 to 20 target area IDs."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1200
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "sourceReference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "freshnessNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "approvedByHuman": {
+          "type": "boolean"
+        },
+        "sourceVerified": {
+          "type": "boolean"
+        },
+        "areaAndTimeVerified": {
+          "type": "boolean"
+        },
+        "officerApproved": {
+          "type": "boolean"
+        },
+        "approvedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "approved_live"]
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "areaIds",
+        "message",
+        "source",
+        "sourceReference",
+        "freshnessNote",
+        "approvedByHuman",
+        "sourceVerified",
+        "areaAndTimeVerified",
+        "officerApproved",
+        "status",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClimateAnalysisRun": {
+      "title": "ClimateAnalysisRun",
+      "description": "Multi-type climate satellite analysis run (flood detection, deforestation, arctic ice melting, planned drought/wildfire) with Sentinel-2 GEE pipeline metadata and U-Net/Siamese inference metrics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "analysisType": { "type": "string", "enum": ["flood_detection", "deforestation", "arctic_ice_melting", "drought", "wildfire"] },
+        "modelArch": { "type": "string", "enum": ["unet_resnet34", "siamese_unet"] },
+        "regionName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "bbox": { "type": "array", "description": "4-element bounding box [west, south, east, north]." },
+        "dateFrom": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "dateTo": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "tileSize": { "type": "integer" },
+        "tileCount": { "type": "integer" },
+        "cloudMaskPct": { "type": "number" },
+        "normalizedBands": { "type": "array", "description": "Up to 12 Sentinel-2 spectral band names." },
+        "sceneId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "pipelineSource": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "affectedAreaKm2": { "type": "number" },
+        "changePct": { "type": "number" },
+        "confidence": { "type": "number" },
+        "inferenceLatencyMs": { "type": "integer" },
+        "status": { "type": "string", "enum": ["completed", "queued", "running", "failed"] },
+        "triggeredAlertsCount": { "type": "integer" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "analysisType", "modelArch", "regionName", "bbox", "dateFrom", "dateTo",
+        "tileSize", "tileCount", "cloudMaskPct", "normalizedBands", "sceneId",
+        "pipelineSource", "affectedAreaKm2", "changePct", "confidence",
+        "inferenceLatencyMs", "status", "triggeredAlertsCount", "createdByUid", "createdAt"
+      ]
+    },
+    "NgoOrganization": {
+      "title": "NgoOrganization",
+      "description": "Registered NGO or relief organisation with region bounding-box subscription and threshold-based email or webhook alert settings. Strictly readable only by owner or response team.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contactChannel": { "type": "string", "enum": ["email", "webhook"] },
+        "contactTarget": { "type": "string", "minLength": 5, "maxLength": 320 },
+        "subscribedRegionName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subscribedBbox": { "type": "array", "description": "4-element bounding box [west, south, east, north]." },
+        "analysisTypes": { "type": "array", "description": "1 to 5 subscribed climate analysis types." },
+        "thresholdPct": { "type": "number" },
+        "minConfidence": { "type": "number" },
+        "active": { "type": "boolean" },
+        "alertsSentCount": { "type": "integer" },
+        "lastAlertStatus": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "name", "ownerUid", "contactChannel", "contactTarget",
+        "subscribedRegionName", "subscribedBbox", "analysisTypes",
+        "thresholdPct", "minConfidence", "active", "alertsSentCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "MlExperimentRun": {
+      "title": "MlExperimentRun",
+      "description": "MLflow-compatible training run with hyperparameters, validation metrics, and model checkpoint URI.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "experimentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "runName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "analysisType": { "type": "string", "enum": ["flood_detection", "deforestation", "arctic_ice_melting", "drought", "wildfire"] },
+        "modelArch": { "type": "string", "enum": ["unet_resnet34", "siamese_unet"] },
+        "encoder": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "learningRate": { "type": "number" },
+        "batchSize": { "type": "integer" },
+        "epochs": { "type": "integer" },
+        "tileSize": { "type": "integer" },
+        "valIou": { "type": "number" },
+        "valF1": { "type": "number" },
+        "valLoss": { "type": "number" },
+        "trainLoss": { "type": "number" },
+        "checkpointUri": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "status": { "type": "string", "enum": ["FINISHED", "RUNNING", "FAILED"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "experimentName", "runName", "analysisType", "modelArch", "encoder",
+        "learningRate", "batchSize", "epochs", "tileSize", "valIou", "valF1",
+        "valLoss", "trainLoss", "checkpointUri", "status", "createdByUid", "createdAt"
+      ]
+    },
+    "OnnxExportRecord": {
+      "title": "OnnxExportRecord",
+      "description": "Optimised ONNX model export profile and production inference benchmark record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "modelName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sourceExperimentId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "modelArch": { "type": "string", "enum": ["unet_resnet34", "siamese_unet"] },
+        "analysisType": { "type": "string", "enum": ["flood_detection", "deforestation", "arctic_ice_melting", "drought", "wildfire"] },
+        "opsetVersion": { "type": "integer" },
+        "precision": { "type": "string", "enum": ["fp32", "fp16", "int8"] },
+        "inputShape": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "dynamicAxes": { "type": "boolean" },
+        "fileSizeMb": { "type": "number" },
+        "latencyMs": { "type": "number" },
+        "throughputFps": { "type": "number" },
+        "artifactUri": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "status": { "type": "string", "enum": ["exported", "optimized", "failed"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "modelName", "sourceExperimentId", "modelArch", "analysisType",
+        "opsetVersion", "precision", "inputShape", "dynamicAxes", "fileSizeMb",
+        "latencyMs", "throughputFps", "artifactUri", "status", "createdByUid", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile (owner and response team read; owner write with role permanently locked to resident)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Authorized Government/NGO Response Team registry with explicit canPublishOfficialAlert and canManageTeam capabilities."
+    },
+    "/areas/{areaId}": {
+      "schema": { "$ref": "#/entities/Area" },
+      "description": "Public administrative area polygons and population overlays (response team write only)."
+    },
+    "/areaStats/{areaId}": {
+      "schema": { "$ref": "#/entities/AreaStat" },
+      "description": "Public area-level aggregated request counts (zero PII, response team write only)."
+    },
+    "/hazards/{hazardId}": {
+      "schema": { "$ref": "#/entities/HazardObservation" },
+      "description": "Public area-level flood hazard observations (response team write only)."
+    },
+    "/shelters/{shelterId}": {
+      "schema": { "$ref": "#/entities/Shelter" },
+      "description": "Public verified shelter directory without personal phone numbers (response team write only)."
+    },
+    "/helpRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/HelpRequest" },
+      "description": "Private resident help requests readable only by the submitter or authorized Government/NGO response team."
+    },
+    "/helpRequests/{requestId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/RequestActivity" },
+      "description": "Activity audit log with strict resident vs staff visibility isolation."
+    },
+    "/helpRequests/{requestId}/staffNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/StaffNote" },
+      "description": "Private internal coordination notes strictly readable and writable by Government/NGO response team only."
+    },
+    "/helpRequests/{requestId}/privateContact/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateContact" },
+      "description": "Optional resident private contact detail (single doc 'info', non-listable, readable only by submitter or response team)."
+    },
+    "/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/AlertNotice" },
+      "description": "Human-approved community notices (public read when approved_live; drafts by response_team; live publication strictly gated by canPublishOfficialAlert)."
+    },
+    "/climateRuns/{runId}": {
+      "schema": { "$ref": "#/entities/ClimateAnalysisRun" },
+      "description": "Multi-type Sentinel-2 climate analysis runs (non-PII environmental results; public read, verified user create)."
+    },
+    "/ngoOrganizations/{orgId}": {
+      "schema": { "$ref": "#/entities/NgoOrganization" },
+      "description": "Registered NGO organisations with region subscriptions and email/webhook alert thresholds (owner or response team read/write only)."
+    },
+    "/mlExperiments/{expId}": {
+      "schema": { "$ref": "#/entities/MlExperimentRun" },
+      "description": "MLflow experiment tracking runs, hyperparameters, metrics, and checkpoints (public read, response team create)."
+    },
+    "/onnxExports/{exportId}": {
+      "schema": { "$ref": "#/entities/OnnxExportRecord" },
+      "description": "Optimised ONNX model export records and latency benchmarks (public read, response team create)."
+    }
+  }
+}
